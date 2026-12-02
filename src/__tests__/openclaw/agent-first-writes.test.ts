@@ -309,7 +309,7 @@ describe('binding checks on writes', () => {
     ).toEqual(record);
   });
   it.each(['reply', 'send'] as const)(
-    'retains persisted uncertain %s and session lock across restart and binding changes',
+    'retains persisted uncertain %s across restart and binding changes',
     async (mode) => {
       const f = await fixture();
       f.run.mockRejectedValue(new DiscordError('SDK_OUTCOME_UNKNOWN', true));
@@ -324,11 +324,6 @@ describe('binding checks on writes', () => {
       });
       const recordPath = join(f.stateDir, args.operation_id + '.json');
       const record = await readFile(recordPath, 'utf8');
-      const locks = (await readdir(f.stateDir)).filter((p) => p.endsWith('.lock'));
-      expect(locks).toHaveLength(1);
-      const lockPath = join(f.stateDir, locks[0]);
-      const lock = await readFile(lockPath, 'utf8');
-      expect(JSON.parse(lock).operation_id).toBe(args.operation_id);
       bindings = bindings.filter((b) => b.agentId !== 'b');
       const restarted = await fixture(f.stateDir);
       expect(await restarted.service.status(args.operation_id, { agent_id: 'b' })).toEqual(before);
@@ -344,15 +339,11 @@ describe('binding checks on writes', () => {
         match: { channel: 'discord', accountId: 'bot', guildId: guild },
       });
       expect(await restarted.service[mode](input)).toEqual(before);
-      expect(
-        await restarted.service[mode]({ ...input, operation_id: 'blocked-after-restart-01' })
-      ).toMatchObject({ status: 'run_failed', error_code: 'SESSION_BUSY_OR_UNCERTAIN' });
       await restarted.service.drain();
       expect(restarted.publish).not.toHaveBeenCalled();
       expect(restarted.run).not.toHaveBeenCalled();
       expect(restarted.create).not.toHaveBeenCalled();
       expect(await readFile(recordPath, 'utf8')).toBe(record);
-      expect(await readFile(lockPath, 'utf8')).toBe(lock);
       expect(f.publish).toHaveBeenCalledOnce();
       expect(f.run).toHaveBeenCalledOnce();
     }

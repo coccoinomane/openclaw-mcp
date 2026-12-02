@@ -37,9 +37,9 @@ A write scope does not grant local-admin tool parity. Gateway role ceilings, own
 
 New-thread asks may supply `fork_from_session_key`. The existing Discord SDK identity calls `sessions.resolve` to check that the fresh thread's destination session is absent, then `sessions.create` with a same-agent parent, `fork: true` and `forkFrom: "last-completed"`. The create request contains no initial message or task. An explicit model is supplied at creation so the Gateway checks fork capacity against that model. The ordinary prompt publication and agent turn follow only after a verified fork receipt.
 
-The durable operation records the source and fork stage before the mutation. Uncertain or interrupted forks are never replayed; their destination claims are retained. SDK idempotency is supplementary and is not a substitute for that journal. An existing destination is rejected rather than deliberately reforked.
+The durable operation records the source and fork stage before the mutation. Uncertain or interrupted forks are never replayed. SDK idempotency is supplementary and is not a substitute for that journal. An existing destination is rejected rather than deliberately reforked.
 
-Gateway session creation currently has no atomic create-if-absent option. The fresh-thread workflow, local claim and existence check do not lock out unrelated native Discord messages between the check and creation. A receipt reporting a replaced session stops publication and execution, but cannot undo that replacement. This limitation needs a Gateway-level conditional-create primitive for a strict concurrency guarantee.
+Gateway session creation currently has no atomic create-if-absent option. The fresh-thread workflow and existence check do not lock out unrelated native Discord messages between the check and creation. A receipt reporting a replaced session stops publication and execution, but cannot undo that replacement. This limitation needs a Gateway-level conditional-create primitive for a strict concurrency guarantee.
 
 Protocol and behavior are covered by fake-transport tests and checked against installed Gateway source. No live fork or deployment is performed by this PR.
 
@@ -53,7 +53,7 @@ After a disconnect with a durably accepted receipt, the worker reconnects with t
 
 Explicit cancellation is a host API, DiscordService.cancel(operationId, selectors), for a currently owned, durably accepted SDK run. It sends chat.abort with exact run/session/agent and requires an acknowledgment naming that run. Duplicate calls share the same cancellation promise; uncertain aborts are not retried. cancellation_status reports requested, acknowledged or unknown, separately from generation. Closing a request/socket or calling shutdown never claims cancellation; shutdown drains owned work. The MCP tool surface is unchanged and does not expose a new cancellation tool.
 
-Generation completion does not prove a Discord reply. delivery_verified remains false unless an exact message ID is returned and read back. Do not regenerate or republish on a delivery timeout. Preserve operation files and uncertain session locks.
+Generation completion does not prove a Discord reply. delivery_verified remains false unless an exact message ID is returned and read back. Do not regenerate or republish on a delivery timeout. Preserve operation files.
 
 ## Live release gates and existing limits
 
@@ -63,7 +63,7 @@ Announcement parents are not live-verified, even with the default silent starter
 
 ## Breaking upgrade
 
-Drain active work and preserve journals, uncertain claims and identity state. Remove static agent catalogs, local destination lists and policy selectors. Set OPENCLAW_DEFAULT_AGENT_ID or require explicit agent_id with OPENCLAW_AGENT_IS_MANDATORY=true. Retain approved SDK authentication, bot credentials and private directories. There are no compatibility aliases or automatic migrations. See [configuration](configuration.md).
+Drain active work and preserve journals and identity state. Remove static agent catalogs, local destination lists and policy selectors. Set OPENCLAW_DEFAULT_AGENT_ID or require explicit agent_id with OPENCLAW_AGENT_IS_MANDATORY=true. Retain approved SDK authentication, bot credentials and private directories. There are no compatibility aliases or automatic migrations. See [configuration](configuration.md).
 
 ## Remaining HTTP/REST calls and SDK feasibility
 

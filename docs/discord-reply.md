@@ -22,8 +22,8 @@ See the [independent SDK/CLI review](gateway-sdk-feasibility.md#independent-revi
 - Public thread types 10 and 11 are accepted under text/announcement parents. Archived unlocked threads are accepted; Discord send auto-unarchives. Locked, private, forum/media and unknown types are rejected. No unlock/unarchive mutation is sent.
 - Live bot permissions must include ViewChannel, SendMessagesInThreads and ReadMessageHistory; attachments also require AttachFiles. Missing or malformed permission results fail closed.
 - Callers select a concrete agent/account/guild destination; metadata and bindings must verify it. Endpoints, transports and destination session keys are not caller-selectable.
-- A durable exclusive session claim prevents distinct MCP operations from publishing simultaneously into the same canonical session, including overlapping service processes sharing local state. Same-ID calls read the existing operation, never replay effects. Different input with the same ID is rejected.
-- Ambiguous publication, interrupted ownership or uncertain agent execution retains the claim for manual reconciliation. No automatic stale-lock expiry exists. Inspect the operation and Gateway/Discord state before an operator removes a claim; preserve operation records. Keep the existing single-service deployment rule; network filesystems are unsupported.
+- Same-ID calls read the existing operation, never replay effects. Different input with the same ID is rejected.
+- Keep the existing single-service deployment rule; network filesystems are unsupported.
 - queued means publication was verified and service-owned generation was accepted, not that the answer was delivered. Return only the Discord link on queued handoff. Use openclaw_discord_operation after disconnect or when the eventual result is requested.
 
 No live Discord writes, Gateway admission tests or production changes were performed for this implementation.

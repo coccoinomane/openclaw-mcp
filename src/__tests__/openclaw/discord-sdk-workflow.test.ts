@@ -1,6 +1,6 @@
 import { fixtureAccess, fixturePermissions } from '../discord-fixture.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -369,7 +369,6 @@ describe('ordinary Discord workflows without subprocesses', () => {
       agent_transport: 'sdk',
     });
     expect(await readFile(join(f.dir, input.operation_id + '.json'), 'utf8')).toBe(before);
-    expect((await readdir(f.dir)).some((name) => name.endsWith('.lock'))).toBe(true);
     expect(f.publish).toHaveBeenCalledOnce();
     expect(f.agent.run).toHaveBeenCalledOnce();
   });

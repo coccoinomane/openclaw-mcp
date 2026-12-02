@@ -18,7 +18,7 @@ import type { DiscordReader } from './discord-read.js';
 import type { ThreadInvoker, ThreadMemberAdder } from './discord-thread.js';
 import { log } from '../utils/logger.js';
 import { createHash, randomUUID } from 'node:crypto';
-import { lstat, mkdir, open, readFile, rename, rm } from 'node:fs/promises';
+import { lstat, mkdir, open, readFile, rename } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 
 export interface DiscordSelectors {
@@ -552,44 +552,6 @@ export class DiscordService {
     return this.ordinaryRoute(t, id);
   }
   private readonly background = new Set<string>();
-  private async claimSession(key: string, operation: string) {
-    const path = join(
-      this.config.stateDir,
-      'session-' + createHash('sha256').update(key).digest('hex') + '.lock'
-    );
-    let handle;
-    try {
-      handle = await open(path, 'wx', 0o600);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'EEXIST')
-        throw new DiscordError('SESSION_BUSY_OR_UNCERTAIN');
-      throw error;
-    }
-    try {
-      await handle.writeFile(JSON.stringify({ operation_id: operation, owner: this.owner }));
-      await handle.sync();
-    } finally {
-      await handle.close();
-    }
-    const directory = await open(this.config.stateDir, 'r');
-    try {
-      await directory.sync();
-    } finally {
-      await directory.close();
-    }
-    let released = false;
-    return async () => {
-      if (released) return;
-      await rm(path);
-      released = true;
-      const directory = await open(this.config.stateDir, 'r');
-      try {
-        await directory.sync();
-      } finally {
-        await directory.close();
-      }
-    };
-  }
   private async prepare(input: any) {
     const replying = input.mode === 'reply';
     const sending = input.mode === 'send';
@@ -723,7 +685,6 @@ export class DiscordService {
       saves = saved.catch(() => undefined);
       return saved;
     };
-    let releaseSession: (() => Promise<void>) | undefined;
     let dispatched = false;
     let createDispatched = false;
     try {
@@ -740,7 +701,6 @@ export class DiscordService {
           : await this.verifyDestination(t, id, input.prompt);
         if (!sending) op.thread_id = id;
         op.discord_url = 'https://discord.com/channels/' + t.guildId + '/' + id;
-        releaseSession = await this.claimSession(op.session_key, input.operation_id);
         await save();
       }
       if (input.mode === 'new_thread') {
@@ -777,7 +737,6 @@ export class DiscordService {
       op.discord_url = 'https://discord.com/channels/' + t.guildId + '/' + id;
       op.session_key = await this.ordinaryRoute(t, id);
       if (!replying && input.fork_from_session_key !== undefined) {
-        releaseSession = await this.claimSession(op.session_key, input.operation_id);
         op.fork_status = 'forking';
         await save();
         try {
@@ -975,9 +934,6 @@ export class DiscordService {
           op.generation_status = op.status;
           op.error_code = error instanceof DiscordError ? error.code : 'UNVERIFIED_RESULT';
           await save();
-        } finally {
-          // Ambiguous dispatch retains the durable claim for operator recovery.
-          if (!dispatched || op.status === 'completed') await releaseSession?.();
         }
       })();
       // Handle failures saving state or cleaning files as well as agent rejection.
@@ -1005,13 +961,6 @@ export class DiscordService {
       op.recovery =
         'Inspect Discord and gateway logs. This operation is never automatically replayed; preserve its ID. An interrupted creating/running record also requires inspection.';
       await save();
-    } finally {
-      if (
-        !this.background.has(input.operation_id) &&
-        !['unknown', 'partial', 'publishing', 'sent'].includes(op.request_status ?? '') &&
-        !['forking', 'unknown'].includes(op.fork_status ?? '')
-      )
-        await releaseSession?.();
     }
     return this.publicResult(op);
   }

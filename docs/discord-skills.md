@@ -26,6 +26,6 @@ Access does not model inbound routing, runtime ownership, roles, broadcast or AC
 
 Retain an unpredictable operation_id. Identical repeats read existing results; conflicting arguments fail. Unknown creation, publication, fork or run outcomes require inspection, never an automatic retry with a new ID.
 
-Journals retain links and partial effects. Shutdown drains accepted work; crashes never resume it. Preserve journals and session claims through upgrades. Current-version status remains readable for the stored selected agent after binding removal, without authorizing writes. Unversioned or incompatible records fail with OPERATION_SCHEMA_UNSUPPORTED and are never replayed or rewritten. Preserve them for operator reconciliation; do not retry with a new ID.
+Journals retain links and partial effects. Shutdown drains accepted work; crashes never resume it. Preserve journals through upgrades. Current-version status remains readable for the stored selected agent after binding removal, without authorizing writes. Unversioned or incompatible records fail with OPERATION_SCHEMA_UNSUPPORTED and are never replayed or rewritten. Preserve them for operator reconciliation; do not retry with a new ID.
 
 Source is display text only. A server-owned forwarding header applies to new-thread requests, not replies or agent input. Publication disables mentions and verifies exact message IDs. A queue response is a handoff link, not proof of answer delivery.

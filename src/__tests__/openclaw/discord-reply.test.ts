@@ -164,7 +164,6 @@ describe('existing public thread replies', () => {
       await f.service.drain();
       expect(await f.service.reply(input)).toMatchObject({ status: 'completed', run_id: 'one' });
       expect(f.publish).toHaveBeenCalledTimes(1);
-      expect((await readdir(f.dir)).filter((p) => p.endsWith('.lock'))).toEqual([]);
     }
   );
   it.each([
@@ -298,19 +297,7 @@ describe('existing public thread replies', () => {
       'different arguments'
     );
   });
-  it('serializes distinct IDs for the same session across service objects', async () => {
-    const f = await fixture();
-    const results = await Promise.all([
-      f.service.reply(input),
-      f.make().reply({ ...input, operation_id: 'reply-operation-0002' }),
-    ]);
-    expect(results.map((r) => r.status).sort()).toEqual(['queued', 'run_failed']);
-    expect(results.find((r) => r.status === 'run_failed')?.error_code).toBe(
-      'SESSION_BUSY_OR_UNCERTAIN'
-    );
-    await f.running;
-    expect(f.publish).toHaveBeenCalledTimes(1);
-  });
+
   it.each(['failed', 'unknown', 'partial'])('never replays publication %s', async (kind) => {
     const f = await fixture();
     f.publish.mockImplementationOnce(async (_t, _id, _p, _op, sent) => {
@@ -320,24 +307,6 @@ describe('existing public thread replies', () => {
     const result = await f.service.reply(input);
     expect(result).toMatchObject({ status: 'run_failed', request_status: kind });
     expect(await f.make().reply(input)).toEqual(result);
-    expect(f.publish).toHaveBeenCalledTimes(1);
-    if (kind !== 'failed')
-      expect((await readdir(f.dir)).some((p) => p.endsWith('.lock'))).toBe(true);
-  });
-  it('retains session claim after uncertain execution and restart; no fresh-ID recovery', async () => {
-    const f = await fixture();
-    await f.service.reply(input);
-    await f.running;
-    expect(await f.make().reply(input)).toMatchObject({
-      status: 'run_unknown',
-      error_code: 'OPERATION_INTERRUPTED',
-    });
-    f.finish({ status: 'unknown' });
-    await f.service.drain();
-    expect(await f.service.status(input.operation_id)).toMatchObject({ status: 'run_unknown' });
-    expect(await f.make().reply({ ...input, operation_id: 'reply-operation-0002' })).toMatchObject({
-      error_code: 'SESSION_BUSY_OR_UNCERTAIN',
-    });
     expect(f.publish).toHaveBeenCalledTimes(1);
   });
   it('rejects a corrupt operation record without effects', async () => {
@@ -409,18 +378,7 @@ describe('existing public thread replies', () => {
     await f.running;
     expect(f.publish).toHaveBeenCalledTimes(1);
   });
-  it('retains the claim when a dispatched SDK run fails without proving the run ended', async () => {
-    const f = await fixture();
-    await f.service.reply(input);
-    await f.running;
-    f.finish({ status: 'error' });
-    await f.service.drain();
-    expect(await f.service.status(input.operation_id)).toMatchObject({ status: 'run_failed' });
-    expect(await f.make().reply({ ...input, operation_id: 'reply-operation-0002' })).toMatchObject({
-      error_code: 'SESSION_BUSY_OR_UNCERTAIN',
-    });
-    expect(f.publish).toHaveBeenCalledTimes(1);
-  });
+
   it.each([false, true])(
     'runs stock adapter composition without a route resolver; archived=%s',
     async (archived) => {

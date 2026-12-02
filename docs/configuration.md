@@ -35,7 +35,7 @@ Discord bindings come from valid config.get snapshots with matching configRevisi
 
 Remove obsolete agent/model connection selectors, static catalogs, destination lists, discovery scopes, creation policies and channel whitelist/blacklist settings. Their JSON fields and CLI aliases are unsupported; no automatic migration is provided.
 
-Drain active work first. Preserve private identities, operation journals and uncertain session claims. Do not bypass changed fingerprints with new operation IDs. Reconcile old evidence manually before deployment. This change does not authorize restarts or live Discord tests.
+Drain active work first. Preserve private identities, operation journals. Do not bypass changed fingerprints with new operation IDs. Reconcile old evidence manually before deployment. This change does not authorize restarts or live Discord tests.
 
 ### Server Settings (HTTP transport)
 

@@ -1,6 +1,6 @@
 import { fixtureAccess, fixturePermissions } from '../discord-fixture.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtemp, readFile, readdir, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { DiscordService, loadDiscordConfig, type DiscordConfig } from '../../openclaw/discord.js';
@@ -693,8 +693,6 @@ describe('new-thread native fork', () => {
       expect(f.events).not.toContain('publish');
       expect(f.agent.run).not.toHaveBeenCalled();
       expect(f.agent.selectModel).not.toHaveBeenCalled();
-      const locks = (await readdir(f.config.stateDir)).filter((name) => name.endsWith('.lock'));
-      expect(locks).toHaveLength(uncertain ? 1 : 0);
       await f.restart().ask(args);
       expect(f.agent.forkSession).toHaveBeenCalledTimes(1);
     }
@@ -751,12 +749,4 @@ it('rejects unavailable fork transport before creating the Discord thread', asyn
   expect(result).toMatchObject({ status: 'run_failed', error_code: 'FORK_UNSUPPORTED' });
   expect(f.gateway).not.toHaveBeenCalled();
   expect(f.agent.run).not.toHaveBeenCalled();
-});
-
-it('releases the fork destination claim after successful execution', async () => {
-  const f = await fixture();
-  await finished(f.service, { ...input, fork_from_session_key: 'agent:main:main' });
-  expect((await readdir(f.config.stateDir)).filter((name) => name.endsWith('.lock'))).toHaveLength(
-    0
-  );
 });
