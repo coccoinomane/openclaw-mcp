@@ -1,9 +1,9 @@
 {
   "name": "openclaw-mcp",
-  "version": "4.0.2",
+  "version": "4.0.3",
   "mcpName": "io.github.coccoinomane/openclaw-mcp",
   "description": "Model Context Protocol (MCP) server for OpenClaw AI assistant integration",
-  "author": "Tomáš Grasl <https://www.tomasgrasl.cz/>",
+  "author": "Tom\u00e1\u0161 Grasl <https://www.tomasgrasl.cz/>",
   "license": "MIT",
   "type": "module",
   "main": "dist/index.js",
