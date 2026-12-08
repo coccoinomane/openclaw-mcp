@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, parse, resolve } from 'node:path';
 
 export interface TokenData {
@@ -59,6 +60,44 @@ function validateEntries(value: unknown): Map<string, TokenData> {
   return result;
 }
 
+function checkParents(directory: string): void {
+  // Reject symlinks in every component, not only the final directory.
+  let current = parse(directory).root;
+  for (const part of directory.slice(current.length).split('/').filter(Boolean)) {
+    current = join(current, part);
+    if (current === directory) break;
+    if (!fs.lstatSync(current).isDirectory()) throw new Error('Unsafe OAuth state path');
+  }
+}
+
+function privateDirectory(directory: string): fs.Stats {
+  try {
+    fs.mkdirSync(directory, { mode: 0o700 });
+    const parent = fs.openSync(dirname(directory), fs.constants.O_RDONLY);
+    try {
+      fs.fsyncSync(parent);
+    } finally {
+      fs.closeSync(parent);
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+  }
+  const stats = fs.lstatSync(directory);
+  validateMetadata(stats, true);
+  return stats;
+}
+
+export function serverOAuthDirectory(configured?: string): string {
+  if (configured !== undefined) return configured;
+  const home = homedir();
+  if (!isAbsolute(home) || resolve(home) !== home)
+    throw new Error('OAuth requires a canonical home directory or MCP_OAUTH_STATE_DIR');
+  const base = join(home, '.openclaw-mcp');
+  checkParents(base);
+  privateDirectory(base);
+  return join(base, 'oauth');
+}
+
 /** Single-process store. Synchronous commits keep refresh rotation indivisible. */
 export class OAuthStateFile {
   private readonly directory: string;
@@ -70,36 +109,14 @@ export class OAuthStateFile {
     if (!isAbsolute(directory)) throw new Error('OAuth state directory must be absolute');
     this.directory = resolve(directory);
     this.path = join(this.directory, 'oauth-state.json');
-    this.checkParents();
-    try {
-      fs.mkdirSync(this.directory, { mode: 0o700 });
-      const parent = fs.openSync(dirname(this.directory), fs.constants.O_RDONLY);
-      try {
-        fs.fsyncSync(parent);
-      } finally {
-        fs.closeSync(parent);
-      }
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-    }
-    const stats = fs.lstatSync(this.directory);
-    validateMetadata(stats, true);
+    checkParents(this.directory);
+    const stats = privateDirectory(this.directory);
     this.device = stats.dev;
     this.inode = stats.ino;
   }
 
-  private checkParents(): void {
-    // Reject symlinks in every component, not only the final directory.
-    let current = parse(this.directory).root;
-    for (const part of this.directory.slice(current.length).split('/').filter(Boolean)) {
-      current = join(current, part);
-      if (current === this.directory) break;
-      if (!fs.lstatSync(current).isDirectory()) throw new Error('Unsafe OAuth state path');
-    }
-  }
-
   private checkDirectory(): void {
-    this.checkParents();
+    checkParents(this.directory);
     const stats = fs.lstatSync(this.directory);
     validateMetadata(stats, true);
     if (stats.dev !== this.device || stats.ino !== this.inode) {

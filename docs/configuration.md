@@ -90,7 +90,7 @@ The server uses the MCP SDK's built-in OAuth 2.1 server with authorization code 
 | `MCP_CLIENT_SECRET` | OAuth client secret                                         | When auth enabled          |
 | `MCP_ISSUER_URL`    | OAuth issuer URL override (e.g., `https://mcp.example.com`) | When behind HTTPS proxy    |
 | `MCP_REDIRECT_URIS` | Allowed redirect URIs (comma-separated)                     | Recommended for production |
-| `MCP_OAUTH_STATE_DIR` | Absolute private directory for persisted OAuth grants | Set for production continuity |
+| `MCP_OAUTH_STATE_DIR` | Absolute private directory for persisted OAuth grants | Defaults to `~/.openclaw-mcp/oauth` |
 | `MCP_DANGEROUSLY_ALLOW_DCR`        | Enable Dynamic Client Registration (`true`/`false`)         | Dev only (see below)       |
 | `MCP_DANGEROUSLY_ALLOW_DCR_PUBLIC` | Escape hatch to allow DCR on non-loopback binds             | Never, unless you mean it  |
 
@@ -119,7 +119,7 @@ Dynamic client registration is **disabled by default** — only the pre-configur
 
 Access tokens last one hour. Each successful refresh replaces the refresh token with a new one valid for 30 days. This is a sliding inactivity limit, with no separate absolute maximum. Clients normally refresh on demand; no keep-alive job is required. After 30 days without a successful refresh, sign in again.
 
-Set `MCP_OAUTH_STATE_DIR` (or `--oauth-state-dir`, which takes precedence) to preserve grants across server restarts. Without it, OAuth state remains memory-only. Use an absolute, canonical path without symlink components; its parent must already exist. For example, on macOS use `/private/tmp` rather than the `/tmp` symlink when testing. The server creates the final directory with mode `0700` and `oauth-state.json` with mode `0600`; both must belong to the service user. Use a dedicated directory on a local filesystem, owned by exactly one server process. Shared/network storage and concurrent writers are unsupported.
+Authenticated HTTP/SSE servers persist grants in `~/.openclaw-mcp/oauth` by default. The home belongs to the account running the server. On first start the server creates `.openclaw-mcp` with mode `0700`; an existing parent at that location must also be private and owned by the service user. To choose another location, set `MCP_OAUTH_STATE_DIR` or pass `--oauth-state-dir` (the flag takes precedence). For an override, use an absolute, canonical path without symlink components; its parent must already exist. Give each MCP instance its own directory. In containers, mount a writable persistent volume so state survives container replacement. If storage is unavailable or unsafe, startup fails instead of falling back to memory. For example, on macOS use `/private/tmp` rather than the `/tmp` symlink when testing. The server creates the final directory with mode `0700` and `oauth-state.json` with mode `0600`; both must belong to the service user. Use a dedicated directory on a local filesystem, owned by exactly one server process. Shared/network storage and concurrent writers are unsupported.
 
 The file stores SHA-256 token hashes and their client, scopes, resource and expiry metadata. It contains no usable token values or client secrets. No Keychain, encryption key or external service is needed. Keep this directory out of version control and public folders. Hashing protects against reuse of credentials stolen from this file, not against an attacker controlling the service account or root; clients still need to protect their own raw tokens.
 

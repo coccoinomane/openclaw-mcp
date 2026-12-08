@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import type { Response } from 'express';
 import type { OAuthClientInformationFull } from '@modelcontextprotocol/sdk/shared/auth.js';
 import { OpenClawAuthProvider } from '../../auth/provider.js';
+import { serverOAuthDirectory } from '../../auth/state.js';
 import { parseArguments } from '../../cli.js';
 
 vi.mock('node:fs', async (importOriginal) => ({
@@ -412,7 +413,38 @@ describe('OAuth disk persistence', () => {
 });
 
 describe('OAuth state CLI configuration', () => {
-  it('reads the env opt-in and permits an explicit CLI override', () => {
+  it('creates a private default in a fresh service home and reuses its grants', async () => {
+    vi.stubEnv('HOME', root);
+    const open = () => new OpenClawAuthProvider({ ...config, stateDir: serverOAuthDirectory() });
+    const { tokens } = await issue(open());
+    const base = join(root, '.openclaw-mcp');
+    expect(serverOAuthDirectory()).toBe(join(base, 'oauth'));
+    for (const dir of [base, join(base, 'oauth')])
+      expect(fs.statSync(dir).mode & 0o777).toBe(0o700);
+    expect(fs.statSync(join(base, 'oauth', 'oauth-state.json')).mode & 0o777).toBe(0o600);
+    await expect(open().verifyAccessToken(tokens.access_token)).resolves.toBeDefined();
+  });
+
+  it('uses an explicit override without touching the service home', () => {
+    vi.stubEnv('HOME', root);
+    expect(serverOAuthDirectory(stateDir)).toBe(stateDir);
+    expect(fs.readdirSync(root)).toEqual([]);
+  });
+
+  it('refuses an unsafe or symlinked default parent', () => {
+    vi.stubEnv('HOME', root);
+    const base = join(root, '.openclaw-mcp');
+    fs.mkdirSync(base);
+    fs.chmodSync(base, 0o777);
+    expect(() => serverOAuthDirectory()).toThrow();
+    fs.rmdirSync(base);
+    fs.mkdirSync(stateDir, { mode: 0o700 });
+    fs.symlinkSync(stateDir, base);
+    expect(() => serverOAuthDirectory()).toThrow();
+    expect(fs.readdirSync(stateDir)).toEqual([]);
+  });
+
+  it('reads the env override and permits an explicit CLI override', () => {
     const argv = process.argv;
     try {
       vi.stubEnv('MCP_OAUTH_STATE_DIR', stateDir);

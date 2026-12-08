@@ -102,7 +102,7 @@ export function parseArguments(version: string): CliArgs {
     })
     .option('oauth-state-dir', {
       type: 'string',
-      description: 'Absolute private OAuth state directory (omit for memory-only state)',
+      description: 'Absolute private OAuth state directory (default: ~/.openclaw-mcp/oauth)',
       default: process.env.MCP_OAUTH_STATE_DIR,
     })
     .option('allow-dcr', {

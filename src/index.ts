@@ -9,6 +9,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 
 import { SERVER_NAME, SERVER_VERSION } from './config/constants.js';
 import { log, logError, setDebugEnabled } from './utils/logger.js';
+import { serverOAuthDirectory } from './auth/state.js';
 import { parseArguments } from './cli.js';
 import { DiscordAccess } from './openclaw/discord-bindings.js';
 import { OpenClawGateway } from './openclaw/gateway.js';
@@ -96,7 +97,7 @@ async function main() {
         clientSecret: args.clientSecret,
         redirectUris: args.redirectUris,
         allowDynamicRegistration: args.allowDcr,
-        stateDir: args.oauthStateDir,
+        stateDir: serverOAuthDirectory(args.oauthStateDir),
       };
       log(`OAuth client ID: ${args.clientId}`);
       if (!args.redirectUris || args.redirectUris.length === 0) {
