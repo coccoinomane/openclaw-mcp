@@ -47,7 +47,7 @@ Preserve existing operation journals. Entries from older schemas reject replay a
 
 Direct chat returns a conversation ID; reuse it through the same MCP deployment for follow-ups. Discord asks return a queued link after the request is published, without waiting for the answer. Keep the operation ID to inspect status after a disconnect; never blindly retry an uncertain write. The MCP can create new threads or continue existing public threads.
 
-Use this bridge with trusted clients. Its shared operator credentials and agent bindings are not a multi-tenant isolation system. Keep HTTP authentication enabled. OAuth state is in memory; restarts can require client reconnection. Accepted Discord work survives client disconnects, but interrupted work after a service restart is not automatically replayed.
+Use this bridge with trusted clients. Its shared operator credentials and agent bindings are not a multi-tenant isolation system. Keep HTTP authentication enabled. Set `MCP_OAUTH_STATE_DIR` to preserve OAuth grants across restarts; otherwise they remain in memory. See [token lifetime and persistence](docs/configuration.md#token-lifetime-and-persistence). Accepted Discord work survives client disconnects, but interrupted work after a service restart is not automatically replayed.
 
 For details, see [conversation continuity](docs/conversation-continuity.md), [Discord configuration and recovery](docs/discord-skills.md), and [development](docs/development.md).
 

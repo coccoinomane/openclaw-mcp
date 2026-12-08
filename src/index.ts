@@ -96,6 +96,7 @@ async function main() {
         clientSecret: args.clientSecret,
         redirectUris: args.redirectUris,
         allowDynamicRegistration: args.allowDcr,
+        stateDir: args.oauthStateDir,
       };
       log(`OAuth client ID: ${args.clientId}`);
       if (!args.redirectUris || args.redirectUris.length === 0) {

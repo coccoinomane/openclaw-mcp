@@ -90,6 +90,7 @@ The server uses the MCP SDK's built-in OAuth 2.1 server with authorization code 
 | `MCP_CLIENT_SECRET` | OAuth client secret                                         | When auth enabled          |
 | `MCP_ISSUER_URL`    | OAuth issuer URL override (e.g., `https://mcp.example.com`) | When behind HTTPS proxy    |
 | `MCP_REDIRECT_URIS` | Allowed redirect URIs (comma-separated)                     | Recommended for production |
+| `MCP_OAUTH_STATE_DIR` | Absolute private directory for persisted OAuth grants | Set for production continuity |
 | `MCP_DANGEROUSLY_ALLOW_DCR`        | Enable Dynamic Client Registration (`true`/`false`)         | Dev only (see below)       |
 | `MCP_DANGEROUSLY_ALLOW_DCR_PUBLIC` | Escape hatch to allow DCR on non-loopback binds             | Never, unless you mean it  |
 
@@ -113,6 +114,20 @@ When auth is enabled, the server exposes these OAuth 2.1 endpoints:
 - `POST /revoke` — Token revocation
 
 Dynamic client registration is **disabled by default** — only the pre-configured client (from `MCP_CLIENT_ID` + `MCP_CLIENT_SECRET`) can authenticate. This prevents anyone who knows the server URL from self-registering and bypassing auth.
+
+#### Token lifetime and persistence
+
+Access tokens last one hour. Each successful refresh replaces the refresh token with a new one valid for 30 days. This is a sliding inactivity limit, with no separate absolute maximum. Clients normally refresh on demand; no keep-alive job is required. After 30 days without a successful refresh, sign in again.
+
+Set `MCP_OAUTH_STATE_DIR` (or `--oauth-state-dir`, which takes precedence) to preserve grants across server restarts. Without it, OAuth state remains memory-only. Use an absolute, canonical path without symlink components; its parent must already exist. For example, on macOS use `/private/tmp` rather than the `/tmp` symlink when testing. The server creates the final directory with mode `0700` and `oauth-state.json` with mode `0600`; both must belong to the service user. Use a dedicated directory on a local filesystem, owned by exactly one server process. Shared/network storage and concurrent writers are unsupported.
+
+The file stores SHA-256 token hashes and their client, scopes, resource and expiry metadata. It contains no usable token values or client secrets. No Keychain, encryption key or external service is needed. Keep this directory out of version control and public folders. Hashing protects against reuse of credentials stolen from this file, not against an attacker controlling the service account or root; clients still need to protect their own raw tokens.
+
+Issuance, rotation and revocation commit through a private temporary file, file sync, atomic rename and directory sync before returning success. Invalid state, unsafe permissions or unavailable storage prevent startup. A write failure disables OAuth in that process until the storage problem is repaired and the server restarted. The last committed snapshot is then loaded; failed or interrupted writes have an uncertain outcome. Do not delete the archive or restore an older snapshot as routine recovery: that can discard grants or restore revoked tokens.
+
+Only grants for the configured static client persist. Authorization codes, dynamic registrations and their grants remain in memory. Changing `MCP_CLIENT_ID` discards previous-client grants at startup; changing only the client secret does not revoke already issued bearer tokens.
+
+The first upgrade from a memory-only server requires clients to sign in again: old in-memory grants cannot be recovered. Subsequent restarts retain unexpired persisted grants, but clients may still need to reconnect their MCP transport. This does not persist in-memory async tasks or replay interrupted work.
 
 #### Redirect URI allow-list
 

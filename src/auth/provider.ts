@@ -13,6 +13,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import { OAuthStateFile, tokenHash, type TokenData } from './state.js';
 import type { Response } from 'express';
 import type {
   OAuthServerProvider,
@@ -28,6 +29,7 @@ import type {
 import {
   InvalidRequestError,
   InvalidTokenError,
+  ServerError,
 } from '@modelcontextprotocol/sdk/server/auth/errors.js';
 
 // --- Configuration ---
@@ -46,6 +48,8 @@ export interface AuthProviderConfig {
    * can obtain a token.
    */
   allowDynamicRegistration?: boolean;
+  /** Absolute private state directory. Omit for memory-only development/test use. */
+  stateDir?: string;
 }
 
 // --- Clients Store ---
@@ -56,17 +60,9 @@ interface CodeData {
   createdAt: number;
 }
 
-interface TokenData {
-  token: string;
-  clientId: string;
-  scopes: string[];
-  expiresAt: number;
-  resource?: URL;
-}
-
 const TOKEN_TTL_MS = 60 * 60 * 1000; // 1 hour
 const AUTH_CODE_TTL_MS = 10 * 60 * 1000; // 10 minutes
-const REFRESH_TOKEN_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+const REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days since issuance/refresh
 const REAPER_INTERVAL_MS = 5 * 60 * 1000; // 5 minutes
 
 /**
@@ -185,18 +181,65 @@ export class OpenClawAuthProvider implements OAuthServerProvider {
 
   private codes = new Map<string, CodeData>();
   private tokens = new Map<string, TokenData>();
-  private refreshTokens = new Map<
-    string,
-    { clientId: string; scopes: string[]; expiresAt: number; resource?: URL }
-  >();
+  private refreshTokens = new Map<string, TokenData>();
+  private readonly stateFile?: OAuthStateFile;
+  private readonly persistentClientId?: string;
+  private failed = false;
   private reaperInterval: ReturnType<typeof setInterval> | undefined;
 
   constructor(config: AuthProviderConfig) {
     this.clientsStore = new OpenClawClientsStore(config);
+    if (config.stateDir !== undefined) {
+      this.persistentClientId =
+        config.clientId && config.clientSecret ? config.clientId : undefined;
+      let stage = 'opening the private directory';
+      try {
+        this.stateFile = new OAuthStateFile(config.stateDir);
+        stage = 'reading the state file';
+        const state = this.stateFile.load();
+        this.tokens = this.persistentEntries(state.tokens);
+        this.refreshTokens = this.persistentEntries(state.refreshTokens);
+        // Verify writability before serving requests; discard expired/other-client grants.
+        stage = 'committing the state file';
+        this.stateFile.save(this.tokens, this.refreshTokens);
+      } catch {
+        throw new Error(`OAuth state unavailable while ${stage}; refusing to start`);
+      }
+    }
     this.reaperInterval = setInterval(() => this.reapExpired(), REAPER_INTERVAL_MS);
     // Allow process to exit without waiting for the reaper
     if (this.reaperInterval.unref) {
       this.reaperInterval.unref();
+    }
+  }
+
+  private persistentEntries(entries: Map<string, TokenData>): Map<string, TokenData> {
+    return new Map(
+      [...entries].filter(
+        ([, data]) => data.clientId === this.persistentClientId && data.expiresAt > Date.now()
+      )
+    );
+  }
+
+  private assertAvailable(): void {
+    if (this.failed) throw new ServerError('OAuth state unavailable');
+  }
+
+  private persist(): void {
+    if (!this.stateFile) return;
+    try {
+      // Dynamic clients and their grants remain ephemeral; secrets never enter the file.
+      this.stateFile.save(
+        this.persistentEntries(this.tokens),
+        this.persistentEntries(this.refreshTokens)
+      );
+    } catch {
+      // A rename/fsync failure may have committed. Never resume from stale memory.
+      this.failed = true;
+      this.codes.clear();
+      this.tokens.clear();
+      this.refreshTokens.clear();
+      throw new ServerError('OAuth state unavailable');
     }
   }
 
@@ -233,6 +276,7 @@ export class OpenClawAuthProvider implements OAuthServerProvider {
     params: AuthorizationParams,
     res: Response
   ): Promise<void> {
+    this.assertAvailable();
     const code = randomUUID();
 
     this.codes.set(code, { client, params, createdAt: Date.now() });
@@ -251,6 +295,7 @@ export class OpenClawAuthProvider implements OAuthServerProvider {
     _client: OAuthClientInformationFull,
     authorizationCode: string
   ): Promise<string> {
+    this.assertAvailable();
     const codeData = this.codes.get(authorizationCode);
     if (!codeData || Date.now() - codeData.createdAt > AUTH_CODE_TTL_MS) {
       if (codeData) this.codes.delete(authorizationCode);
@@ -266,6 +311,7 @@ export class OpenClawAuthProvider implements OAuthServerProvider {
     _redirectUri?: string,
     resource?: URL
   ): Promise<OAuthTokens> {
+    this.assertAvailable();
     const codeData = this.codes.get(authorizationCode);
     if (!codeData || Date.now() - codeData.createdAt > AUTH_CODE_TTL_MS) {
       if (codeData) this.codes.delete(authorizationCode);
@@ -282,20 +328,21 @@ export class OpenClawAuthProvider implements OAuthServerProvider {
     const refreshToken = randomUUID();
     const scopes = codeData.params.scopes || [];
 
-    this.tokens.set(accessToken, {
-      token: accessToken,
+    this.tokens.set(tokenHash(accessToken), {
       clientId: client.client_id,
       scopes,
       expiresAt: Date.now() + TOKEN_TTL_MS,
       resource: resource || codeData.params.resource,
     });
 
-    this.refreshTokens.set(refreshToken, {
+    this.refreshTokens.set(tokenHash(refreshToken), {
       clientId: client.client_id,
       scopes,
       expiresAt: Date.now() + REFRESH_TOKEN_TTL_MS,
       resource: resource || codeData.params.resource,
     });
+
+    this.persist();
 
     return {
       access_token: accessToken,
@@ -312,9 +359,11 @@ export class OpenClawAuthProvider implements OAuthServerProvider {
     scopes?: string[],
     resource?: URL
   ): Promise<OAuthTokens> {
-    const data = this.refreshTokens.get(refreshToken);
-    if (!data || data.expiresAt < Date.now()) {
-      if (data) this.refreshTokens.delete(refreshToken);
+    this.assertAvailable();
+    const hash = tokenHash(refreshToken);
+    const data = this.refreshTokens.get(hash);
+    if (!data || data.expiresAt <= Date.now()) {
+      if (data) this.refreshTokens.delete(hash);
       throw new InvalidRequestError('Invalid refresh token');
     }
 
@@ -323,26 +372,27 @@ export class OpenClawAuthProvider implements OAuthServerProvider {
     }
 
     // Revoke old refresh token (rotation)
-    this.refreshTokens.delete(refreshToken);
+    this.refreshTokens.delete(hash);
 
     const accessToken = randomUUID();
     const newRefreshToken = randomUUID();
     const tokenScopes = scopes || data.scopes;
 
-    this.tokens.set(accessToken, {
-      token: accessToken,
+    this.tokens.set(tokenHash(accessToken), {
       clientId: client.client_id,
       scopes: tokenScopes,
       expiresAt: Date.now() + TOKEN_TTL_MS,
       resource: resource || data.resource,
     });
 
-    this.refreshTokens.set(newRefreshToken, {
+    this.refreshTokens.set(tokenHash(newRefreshToken), {
       clientId: client.client_id,
       scopes: tokenScopes,
       expiresAt: Date.now() + REFRESH_TOKEN_TTL_MS,
       resource: resource || data.resource,
     });
+
+    this.persist();
 
     return {
       access_token: accessToken,
@@ -354,8 +404,9 @@ export class OpenClawAuthProvider implements OAuthServerProvider {
   }
 
   async verifyAccessToken(token: string): Promise<AuthInfo> {
-    const tokenData = this.tokens.get(token);
-    if (!tokenData || tokenData.expiresAt < Date.now()) {
+    this.assertAvailable();
+    const tokenData = this.tokens.get(tokenHash(token));
+    if (!tokenData || tokenData.expiresAt <= Date.now()) {
       throw new InvalidTokenError('Invalid or expired token');
     }
 
@@ -372,18 +423,21 @@ export class OpenClawAuthProvider implements OAuthServerProvider {
     client: OAuthClientInformationFull,
     request: OAuthTokenRevocationRequest
   ): Promise<void> {
+    this.assertAvailable();
+    const hash = tokenHash(request.token);
     // RFC 7009: the token is only revoked if it was issued to the requesting
     // client. Without this check, any authenticated client could revoke any
     // other client's tokens — which becomes exploitable once DCR lets strangers
     // obtain a valid client_id/secret pair.
-    const tokenData = this.tokens.get(request.token);
+    const tokenData = this.tokens.get(hash);
     if (tokenData && tokenData.clientId === client.client_id) {
-      this.tokens.delete(request.token);
+      this.tokens.delete(hash);
     }
 
-    const refreshData = this.refreshTokens.get(request.token);
+    const refreshData = this.refreshTokens.get(hash);
     if (refreshData && refreshData.clientId === client.client_id) {
-      this.refreshTokens.delete(request.token);
+      this.refreshTokens.delete(hash);
     }
+    this.persist();
   }
 }

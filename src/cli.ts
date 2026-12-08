@@ -18,6 +18,7 @@ export interface CliArgs {
   issuerUrl: string | undefined;
   redirectUris: string[] | undefined;
   allowDcr: boolean;
+  oauthStateDir: string | undefined;
   trustProxy: string | undefined;
 }
 
@@ -99,6 +100,11 @@ export function parseArguments(version: string): CliArgs {
       description: 'Allowed OAuth redirect URIs (comma-separated)',
       default: process.env.MCP_REDIRECT_URIS || undefined,
     })
+    .option('oauth-state-dir', {
+      type: 'string',
+      description: 'Absolute private OAuth state directory (omit for memory-only state)',
+      default: process.env.MCP_OAUTH_STATE_DIR,
+    })
     .option('allow-dcr', {
       type: 'boolean',
       description:
@@ -136,6 +142,7 @@ export function parseArguments(version: string): CliArgs {
           .filter(Boolean)
       : undefined,
     allowDcr: argv['allow-dcr'] as boolean,
+    oauthStateDir: argv['oauth-state-dir'] as string | undefined,
     trustProxy: argv['trust-proxy'] as string | undefined,
   };
 }
