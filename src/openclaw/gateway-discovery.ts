@@ -87,10 +87,15 @@ async function requestGateway(
     env.MCP_MODEL_AUTH === 'local-shared-token';
   if (localShared && (!['127.0.0.1', '[::1]'].includes(url.hostname) || !config.token))
     throw fail('local-shared-token model access requires literal loopback and a Gateway token');
+  const bindingsAdmin =
+    modelRequest?.method === 'config.get' &&
+    ['1', 'true'].includes((env.MCP_DISCORD_BINDINGS_ADMIN ?? '1').trim().toLowerCase());
   const scopes =
     modelRequest?.method === 'sessions.patch'
       ? ['operator.read', 'operator.write']
-      : ['operator.read'];
+      : bindingsAdmin
+        ? ['operator.admin']
+        : ['operator.read'];
   let auth: ReturnType<typeof gatewayDiscoveryAuth>;
   try {
     auth = gatewayDiscoveryAuth(url.toString(), env, { identityOnly: !!localShared });

@@ -69,14 +69,21 @@ function fake(onStart?: (options: GatewayClientOptions) => void, response: unkno
 }
 
 describe('Gateway roster discovery', () => {
-  it('reads config.get with the device read scope, ignoring model shared-token mode', async () => {
+  it.each([
+    [undefined, 'operator.admin'],
+    ['1', 'operator.admin'],
+    ['true', 'operator.admin'],
+    ['0', 'operator.read'],
+    ['false', 'operator.read'],
+    ['typo', 'operator.read'],
+  ])('reads config.get with MCP_DISCORD_BINDINGS_ADMIN=%s and scope %s', async (flag, scope) => {
     const transport = fake();
     await discoverGatewayConfig(
       local,
-      { ...env, MCP_MODEL_AUTH: 'local-shared-token' },
+      { ...env, MCP_DISCORD_BINDINGS_ADMIN: flag, MCP_MODEL_AUTH: 'local-shared-token' },
       transport.create
     );
-    expect(transport.options[0].scopes).toEqual(['operator.read']);
+    expect(transport.options[0].scopes).toEqual([scope]);
     expect(transport.options[0].caps).toEqual([]);
     expect(transport.clients[0].request).toHaveBeenCalledWith(
       'config.get',

@@ -1,6 +1,6 @@
 # Agent and binding reference
 
-MCP reads agents.list for discovery and validation, and config.get for Discord access. Snapshots must be valid with equal, nonempty configRevisionHash and appliedConfigHash. Reads use the persistent MCP device identity with operator.read. Denial never triggers a transport fallback.
+MCP reads agents.list for discovery and validation, and config.get for Discord access. Snapshots must be valid with equal, nonempty configRevisionHash and appliedConfigHash. Both reads use the persistent MCP device identity. Agent discovery requests `operator.read`; Discord binding lookup requests `operator.admin` by default. Denial never triggers a transport fallback.
 
 Supported route bindings have agentId and match.channel=discord, plus concrete guildId and/or peer {kind: channel|group, id: channel ID}. accountId is concrete or *. Omission means literal default, not channels.discord.defaultAccount. Wildcards expand configured enabled accounts. Guild constraints apply to peer bindings too.
 
