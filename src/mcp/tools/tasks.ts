@@ -1,3 +1,4 @@
+import { titleParameter, nameNewSession } from '../session-title.js';
 import { taskOutput, taskListOutput } from './conversation-output.js';
 /**
  * Async Task Tools for OpenClaw MCP
@@ -35,6 +36,7 @@ export const openclawChatAsyncTool: Tool = {
     type: 'object',
     additionalProperties: false,
     properties: {
+      title: titleParameter,
       message: {
         type: 'string',
         description: 'The message to send to OpenClaw',
@@ -202,6 +204,11 @@ export async function handleOpenclawChatAsync(
     return errorResponse(msgResult.error);
   }
 
+  if (
+    input.title !== undefined &&
+    (typeof input.title !== 'string' || input.session_key !== undefined)
+  )
+    return errorResponse('title must be a string for a new session only; omit it on follow-ups');
   let sessionId: string | undefined;
   if (input.session_key !== undefined) {
     const sidResult = validateId(input.session_key, 'session_key');
@@ -227,6 +234,14 @@ export async function handleOpenclawChatAsync(
     agentId = resolved.agentId;
     routingAgentId = resolved.routingAgentId;
     sessionId ??= createConversationKey(context, agentId);
+    if (input.session_key === undefined)
+      await nameNewSession(
+        gateway,
+        sessionId,
+        context,
+        typeof input.title === 'string' ? input.title : undefined,
+        msgResult.value
+      );
   } catch (error) {
     return errorResponse(error instanceof Error ? error.message : 'Invalid agent');
   }

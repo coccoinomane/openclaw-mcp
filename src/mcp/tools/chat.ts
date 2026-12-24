@@ -1,3 +1,4 @@
+import { titleParameter, nameNewSession } from '../session-title.js';
 import { conversationOutput } from './conversation-output.js';
 import { modelParameter, checkModel } from '../../openclaw/models.js';
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
@@ -25,6 +26,7 @@ export const openclawChatTool: Tool = {
     additionalProperties: false,
     properties: {
       model: modelParameter,
+      title: titleParameter,
       message: {
         type: 'string',
         description: 'The message to send to OpenClaw',
@@ -60,6 +62,11 @@ export async function handleOpenclawChat(
     return errorResponse(msgResult.error);
   }
 
+  if (
+    input.title !== undefined &&
+    (typeof input.title !== 'string' || input.session_key !== undefined)
+  )
+    return errorResponse('title must be a string for a new session only; omit it on follow-ups');
   let sessionId: string | undefined;
   if (input.session_key !== undefined) {
     const sidResult = validateId(input.session_key, 'session_key');
@@ -83,6 +90,14 @@ export async function handleOpenclawChat(
     resolvedConversation = true;
     sessionId ??= createConversationKey(context, agentId);
     if (input.model !== undefined) await gateway.selectModel(sessionId, input.model);
+    if (input.session_key === undefined)
+      await nameNewSession(
+        gateway,
+        sessionId,
+        context,
+        typeof input.title === 'string' ? input.title : undefined,
+        msgResult.value
+      );
     const response = await client.chat(msgResult.value, sessionId);
     return withConversation(successResponse(response.response), sessionId, agentId);
   } catch (error) {

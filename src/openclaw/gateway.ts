@@ -1,3 +1,5 @@
+import { assertServiceProvenance } from './discord-channels.js';
+import { gatewayModelRequest } from './gateway-discovery.js';
 import { listModels, selectSessionModel } from './models.js';
 import { OpenClawClient } from './client.js';
 import { discoverGatewayAgents, discoverGatewayConfig } from './gateway-discovery.js';
@@ -97,6 +99,14 @@ export class OpenClawGateway {
   async models(selector?: string) {
     const { agentId } = await this.resolve(selector);
     return listModels(this.config, agentId);
+  }
+  async setSessionTitle(key: string, label: string) {
+    assertServiceProvenance();
+    const result = await gatewayModelRequest(this.config, {
+      method: 'sessions.patch',
+      params: { key, label },
+    });
+    if (result?.ok !== true) throw new Error('Unconfirmed session label');
   }
   async selectModel(key: string, model: string) {
     return selectSessionModel(this.config, key, model);

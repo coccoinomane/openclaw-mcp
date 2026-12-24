@@ -17,7 +17,10 @@ const REQUEST_TIMEOUT_MS = 30_000;
 type ModelRequest =
   | { method: 'config.get'; params: Record<string, never> }
   | { method: 'models.list'; params: { agentId: string; view: 'configured' } }
-  | { method: 'sessions.patch'; params: { key: string; model: string } };
+  | {
+      method: 'sessions.patch';
+      params: { key: string; model: string } | { key: string; label: string };
+    };
 
 export async function gatewayModelRequest(
   config: GatewayConfig,
