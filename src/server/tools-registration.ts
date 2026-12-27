@@ -31,7 +31,9 @@ import * as tools from '../mcp/tools/index.js';
 import { conversationServerLabel } from '../mcp/conversation.js';
 import type { ToolResponse } from '../utils/response-helpers.js';
 
+import { historyTool, handleHistory } from '../mcp/tools/session-history.js';
 export interface ToolRegistrationDeps {
+  historyRoutes?: string[];
   gateway: OpenClawGateway;
   discord?: DiscordService;
   skills?: SkillCatalog;
@@ -122,6 +124,11 @@ function toolSet(
     tools.openclawModelsTool,
   ];
 
+  const routes = deps.historyRoutes;
+  if (routes?.length) {
+    allTools.push(historyTool);
+    toolHandlers.set(historyTool.name, (input) => handleHistory(gateway, input, routes));
+  }
   if (deps.discord) {
     allTools.push(...discordTools);
     for (const tool of discordTools)

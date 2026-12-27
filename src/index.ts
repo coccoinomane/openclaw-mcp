@@ -34,6 +34,9 @@ async function main() {
   const gateway = new OpenClawGateway(gatewayConfig);
   const deps: ToolRegistrationDeps = {
     gateway,
+    historyRoutes: process.env.MCP_SESSION_HISTORY_ROUTES?.split(',')
+      .map((r) => r.trim())
+      .filter(Boolean),
     serverName: SERVER_NAME,
     serverVersion: SERVER_VERSION,
     issuerUrl: args.issuerUrl,

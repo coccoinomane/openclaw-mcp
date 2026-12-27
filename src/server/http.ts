@@ -150,6 +150,8 @@ export async function createHttpServer(
   // Configured issuer only; Host and forwarded headers are untrusted labels.
   const registrationDeps = { ...deps, issuerUrl: config.issuerUrl ?? deps.issuerUrl };
   const authEnabled = !!config.authConfig?.clientId;
+  if (deps.historyRoutes?.length && !authEnabled)
+    throw new Error('Session history requires authenticated HTTP');
   const corsConfig = loadCorsConfig();
 
   // Active sessions

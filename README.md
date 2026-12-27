@@ -65,4 +65,16 @@ Select agent_id explicitly or configure OPENCLAW_DEFAULT_AGENT_ID. OPENCLAW_AGEN
 
 For a conversation with OpenClaw in Discord, poll `openclaw_discord_operation` with `{"operation_id":"your-operation-id","include_response":true}`. Use the original connection (or the same access token for modern HTTP). While `response_status` is `pending`, wait between checks. When it is `available`, read `response_text`. The bridge uses the Gateway run, not the Discord message history. It keeps up to 128 answers in memory for one hour, up to 512 KiB each. A restart, missing text, oversized response, expired entry or different caller yields `unavailable`. Do not resubmit the prompt. Omit the flag for status only.
 
+### Read one session (optional)
+
+Set `MCP_SESSION_HISTORY_ROUTES` to a comma-separated list of canonical session keys or prefixes ending in `:*`. For example, `agent:main:discord:channel:123456789012345678` allows one thread. All clients on this bridge share those routes. HTTP requires authentication. Without routes the tool is absent. The selected agent must own the key.
+
+Call `openclaw_session_history` with:
+
+```json
+{"session_key":"agent:main:discord:channel:123456789012345678","agent_id":"main","after":"2026-12-27T16:40:00+01:00","before":"2026-12-27T17:00:00+01:00","role":"assistant","limit":30}
+```
+
+Only `session_key` is required unless agent selection is mandatory. Both bounds are exclusive. Choose `user`, `assistant` or `both` (default). The limit is 1–100 messages, default 30. Pages start at the newest end and list visible text in chronological order. While `has_more` is true, pass `next_cursor` as `cursor` with the same session and filters, even after an empty page. Each call scans at most four Gateway pages. Restart pagination after a bridge restart or stale cursor. A message marked `truncated` contains only the preview available from the Gateway.
+
 Public tool arguments and results use `session_key`, `channel_id` (parent/text channel), `thread_id`, `server_id` and `discord_account_id`. Old parameter names are rejected, not aliased. See [validated examples for all 15 tools](docs/tool-contract-examples.json) and [journal upgrade precautions](docs/discord-skills.md#recovery).

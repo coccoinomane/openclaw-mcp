@@ -14,7 +14,17 @@ export type DiscoveryClientFactory = (options: GatewayClientOptions) => Discover
 const READY_TIMEOUT_MS = 15_000;
 const REQUEST_TIMEOUT_MS = 30_000;
 
+export type HistoryParams = {
+  sessionKey: string;
+  agentId: string;
+  limit: number;
+  maxChars: number;
+  maxBytes: number;
+  cursor?: string;
+  messageId?: string;
+};
 type ModelRequest =
+  | { method: 'chat.history'; params: HistoryParams }
   | { method: 'config.get'; params: Record<string, never> }
   | { method: 'models.list'; params: { agentId: string; view: 'configured' } }
   | {
@@ -47,7 +57,7 @@ export async function discoverGatewayConfig(
   return requestGateway(config, env, createClient, { method: 'config.get', params: {} });
 }
 
-/** Closed roster/config/model operations; never accepts client-supplied RPC methods. */
+/** Only server-selected RPC methods may be sent to the Gateway. */
 async function requestGateway(
   config: GatewayConfig,
   env: NodeJS.ProcessEnv = process.env,
@@ -58,9 +68,11 @@ async function requestGateway(
     new Error(
       (modelRequest?.method === 'config.get'
         ? 'Gateway bindings: '
-        : modelRequest
-          ? 'Gateway models: '
-          : 'Gateway agent discovery: ') + reason
+        : modelRequest?.method === 'chat.history'
+          ? 'Gateway history: '
+          : modelRequest
+            ? 'Gateway models: '
+            : 'Gateway agent discovery: ') + reason
     );
   if (
     modelRequest &&

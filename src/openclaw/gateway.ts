@@ -96,6 +96,10 @@ export class OpenClawGateway {
       throw new Error('Gateway bindings are unavailable');
     return { bindings: config.bindings ?? [], channels: { discord: config.channels?.discord } };
   }
+  async historyPage(params: import('./gateway-discovery.js').HistoryParams) {
+    assertServiceProvenance();
+    return gatewayModelRequest(this.config, { method: 'chat.history', params });
+  }
   async models(selector?: string) {
     const { agentId } = await this.resolve(selector);
     return listModels(this.config, agentId);
