@@ -126,7 +126,7 @@ function toolSet(
     allTools.push(...discordTools);
     for (const tool of discordTools)
       toolHandlers.set(tool.name, async (input) => {
-        return handleDiscord(deps.discord!, tool.name, input ?? {});
+        return handleDiscord(deps.discord!, tool.name, input ?? {}, ownerId);
       });
   }
   const validator = new AjvJsonSchemaValidator();

@@ -1,3 +1,6 @@
+vi.mock('../../openclaw/gateway-discovery.js', () => ({
+  discoverGatewayAgents: vi.fn(async () => ({ agents: [{ id: 'main' }] })),
+}));
 import { fixtureAccess, fixturePermissions } from '../discord-fixture.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtemp, readFile, rm, readdir, writeFile } from 'node:fs/promises';
@@ -124,7 +127,70 @@ async function fixture() {
   fixtures.push(result);
   return result;
 }
+import { Client as SessionClient } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { createMcpServer } from '../../server/tools-registration.js';
+import { OpenClawGateway } from '../../openclaw/gateway.js';
 describe('service-owned asynchronous handoff', () => {
+  it('serves the matching run through MCP only to the requesting connection', async () => {
+    const f = await fixture();
+    const gateway = new OpenClawGateway({ url: 'http://127.0.0.1:1', defaultAgentId: 'main' });
+    const clients = await Promise.all(
+      [1, 2].map(async () => {
+        const server = createMcpServer({
+          gateway,
+          serverName: 'test',
+          serverVersion: '1',
+          discord: f.service,
+        });
+        const client = new SessionClient({ name: 'same-name', version: '1' });
+        const [a, b] = InMemoryTransport.createLinkedPair();
+        await server.connect(a);
+        await client.connect(b);
+        await client.listTools();
+        return { server, client };
+      })
+    );
+    try {
+      const [first, second] = clients;
+      const rest = {
+        channel_id: parent,
+        server_id: guild,
+        discord_account_id: 'bot',
+        operation_id: input.operation_id,
+        prompt: input.prompt,
+      };
+      const queued = await first.client.callTool({
+        name: 'openclaw_discord_reply',
+        arguments: { ...rest, thread_id: thread },
+      });
+      expect(queued.structuredContent).toMatchObject({ status: 'queued' });
+      f.generation.resolve({
+        status: 'ok',
+        runId: 'reply-turn',
+        result: { payloads: [{ text: 'MCP reply' }] },
+      });
+      await f.service.drain();
+      const query = {
+        name: 'openclaw_discord_operation',
+        arguments: { operation_id: input.operation_id, include_response: true },
+      };
+      const result = await first.client.callTool(query);
+      expect(result.structuredContent).toMatchObject({
+        response_status: 'available',
+        response_text: 'MCP reply',
+      });
+      expect(JSON.stringify(result.content)).toContain('MCP reply');
+      const other = await second.client.callTool(query);
+      expect(other.structuredContent).toMatchObject({ response_status: 'unavailable' });
+      expect(JSON.stringify(other)).not.toContain('MCP reply');
+    } finally {
+      for (const { client, server } of clients) {
+        await client.close();
+        await server.close();
+      }
+    }
+  });
   it('returns queued link before deferred generation, publishes first, preserves exact prompt once, then completes', async () => {
     const f = await fixture();
     const accepted = await f.service.ask(input);
@@ -163,6 +229,65 @@ describe('service-owned asynchronous handoff', () => {
     expect(record).not.toContain(input.prompt);
     expect(JSON.stringify(accepted)).not.toContain('owner');
     expect(JSON.stringify(accepted)).not.toContain('fingerprint');
+  });
+  it('returns only the caller’s final answer on explicit polling, never on disk or replay', async () => {
+    const f = await fixture();
+    const poll = (who: string, include_response?: boolean) =>
+      handleDiscord(
+        f.service,
+        'openclaw_discord_operation',
+        { operation_id: input.operation_id, include_response },
+        who
+      );
+    await handleDiscord(f.service, 'openclaw_discord_ask', input, 'client-A');
+    await f.started.promise;
+    expect((await poll('client-A', true)).structuredContent).toMatchObject({
+      response_status: 'pending',
+    });
+    f.generation.resolve({
+      status: 'ok',
+      runId: 'turn-one',
+      result: {
+        payloads: [
+          { text: 'internal', isReasoning: true },
+          { text: 'First answer' },
+          { text: 'second part' },
+          { text: 'diagnostic', isError: true },
+        ],
+      },
+    });
+    await f.service.drain();
+    const full = await poll('client-A', true);
+    expect(full.structuredContent).toMatchObject({
+      response_status: 'available',
+      response_text: 'First answer\n\nsecond part',
+    });
+    expect(JSON.stringify(full)).not.toContain('internal');
+    expect(JSON.stringify(full)).not.toContain('diagnostic');
+    for (const r of [
+      await poll('client-A'),
+      await poll('client-A', false),
+      await poll('client-B', true),
+      await f.service.ask(input, 'client-B'),
+    ])
+      expect(JSON.stringify(r)).not.toContain('First answer');
+    expect((await poll('client-B', true)).structuredContent).toMatchObject({
+      response_status: 'unavailable',
+    });
+    expect(await poll('client-A', true)).toEqual(full);
+    expect(f.agent.run).toHaveBeenCalledOnce();
+    expect(await readFile(join(f.dir, input.operation_id + '.json'), 'utf8')).not.toContain(
+      'First answer'
+    );
+  });
+  it('never falls back to another turn when wait reports only status', async () => {
+    const f = await fixture();
+    await f.service.ask(input, 'client');
+    f.generation.resolve({ status: 'ok', runId: 'empty' });
+    await f.service.drain();
+    expect(
+      await f.service.status(input.operation_id, { include_response: true }, 'client')
+    ).toMatchObject({ status: 'completed', response_status: 'unavailable' });
   });
   it('keeps accepted work after caller abandons response; rejects backlog before mutation and drains at shutdown', async () => {
     const f = await fixture();

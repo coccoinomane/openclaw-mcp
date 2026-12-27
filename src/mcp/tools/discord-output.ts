@@ -190,5 +190,16 @@ export const discordTurnOutput = output(turn);
 export const discordCreationOutput = output(creation);
 export const discordOperationOutput: OutputSchema = {
   type: 'object',
-  anyOf: [turn, creation, error],
+  anyOf: [
+    {
+      ...turn,
+      properties: {
+        ...turn.properties,
+        response_text: string,
+        response_status: { type: 'string', enum: ['available', 'pending', 'unavailable'] },
+      },
+    },
+    creation,
+    error,
+  ],
 };

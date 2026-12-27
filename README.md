@@ -63,4 +63,6 @@ Have more than one OpenClaw agent? Follow [Use more than one OpenClaw agent](doc
 
 Select agent_id explicitly or configure OPENCLAW_DEFAULT_AGENT_ID. OPENCLAW_AGENT_IS_MANDATORY=true always requires it. Discovery and validation refresh from Gateway on every call.
 
+For a conversation with OpenClaw in Discord, poll `openclaw_discord_operation` with `{"operation_id":"your-operation-id","include_response":true}`. Use the original connection (or the same access token for modern HTTP). While `response_status` is `pending`, wait between checks. When it is `available`, read `response_text`. The bridge uses the Gateway run, not the Discord message history. It keeps up to 128 answers in memory for one hour, up to 512 KiB each. A restart, missing text, oversized response, expired entry or different caller yields `unavailable`. Do not resubmit the prompt. Omit the flag for status only.
+
 Public tool arguments and results use `session_key`, `channel_id` (parent/text channel), `thread_id`, `server_id` and `discord_account_id`. Old parameter names are rejected, not aliased. See [validated examples for all 15 tools](docs/tool-contract-examples.json) and [journal upgrade precautions](docs/discord-skills.md#recovery).

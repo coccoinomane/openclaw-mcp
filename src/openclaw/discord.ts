@@ -21,6 +21,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { lstat, mkdir, open, readFile, rename } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 
+import { DiscordResponses } from './discord-responses.js';
 export interface DiscordSelectors {
   agent_id?: string;
 }
@@ -142,6 +143,7 @@ interface Operation {
 export class DiscordInputError extends Error {}
 
 export class DiscordService {
+  private readonly responses = new DiscordResponses();
   private readonly creation?: ChannelCreation;
   private readonly owner = randomUUID();
   private readonly workers = new Set<Promise<unknown>>();
@@ -317,7 +319,11 @@ export class DiscordService {
     check(id, /^[a-zA-Z0-9_-]{16,100}$/, 'operation ID');
     return join(this.config.stateDir, id + '.json');
   }
-  async status(id: unknown, input: DiscordSelectors = {}) {
+  async status(
+    id: unknown,
+    input: DiscordSelectors & { include_response?: boolean } = {},
+    ownerId?: string
+  ) {
     const result: Operation = JSON.parse(await readFile(this.path(id), 'utf8'));
     assertOperationVersion(result);
     const agentId = await this.config.access.select(input.agent_id);
@@ -330,7 +336,21 @@ export class DiscordService {
         ? this.creation.publicResult(result)
         : { ...creation, retry_safe: false };
     }
-    return this.publicResult(result);
+    const metadata = this.publicResult(result);
+    if (input.include_response !== true) return metadata;
+    if (
+      metadata.status === 'queued' ||
+      metadata.status === 'running' ||
+      metadata.status === 'creating'
+    )
+      return { ...metadata, response_status: 'pending' };
+    const answer =
+      metadata.status === 'completed' && ownerId && metadata.run_id
+        ? this.responses.get(result.operation_id, metadata.run_id, ownerId)
+        : undefined;
+    return answer === undefined
+      ? { ...metadata, response_status: 'unavailable' }
+      : { ...metadata, response_status: 'available', response_text: answer };
   }
   /** Host-only explicit cancellation; MCP request disconnects never call this. */
   async cancel(id: string, input: DiscordSelectors = {}) {
@@ -380,7 +400,7 @@ export class DiscordService {
         '; first response not confirmed)';
     return { ...result, retry_safe: false };
   }
-  async ask(input: any) {
+  async ask(input: any, ownerId?: string) {
     if (
       !input ||
       typeof input !== 'object' ||
@@ -403,9 +423,9 @@ export class DiscordService {
     )
       throw new DiscordError('ASK_ARGUMENTS_INVALID');
     displaySource(input.source);
-    return this.enqueue({ ...input, mode: 'new_thread' });
+    return this.enqueue({ ...input, mode: 'new_thread' }, ownerId);
   }
-  async reply(input: any) {
+  async reply(input: any, ownerId?: string) {
     if (
       !input ||
       Object.keys(input).some(
@@ -424,9 +444,9 @@ export class DiscordService {
       throw new DiscordError('REPLY_ARGUMENTS_INVALID');
     check(input.thread_id, snowflake, 'thread ID');
     if (input.thread_id === input.channel_id) throw new DiscordError('PUBLIC_THREAD_REQUIRED');
-    return this.enqueue({ ...input, mode: 'reply' });
+    return this.enqueue({ ...input, mode: 'reply' }, ownerId);
   }
-  async send(input: any) {
+  async send(input: any, ownerId?: string) {
     if (
       !input ||
       Object.keys(input).some(
@@ -442,9 +462,9 @@ export class DiscordService {
       )
     )
       throw new DiscordError('SEND_ARGUMENTS_INVALID');
-    return this.enqueue({ ...input, mode: 'send' });
+    return this.enqueue({ ...input, mode: 'send' }, ownerId);
   }
-  private async enqueue(input: any) {
+  private async enqueue(input: any, ownerId?: string) {
     this.path(input.operation_id);
     const existing = await readFile(this.path(input.operation_id), 'utf8').then(
       () => true,
@@ -462,7 +482,7 @@ export class DiscordService {
     const reserved = !existing && !this.active.has(input.operation_id);
     if (reserved) this.active.add(input.operation_id);
     this.preparations.set(input.operation_id, (this.preparations.get(input.operation_id) ?? 0) + 1);
-    const task = this.prepare(input);
+    const task = this.prepare(input, ownerId);
     this.workers.add(task);
     try {
       return await task;
@@ -552,7 +572,7 @@ export class DiscordService {
     return this.ordinaryRoute(t, id);
   }
   private readonly background = new Set<string>();
-  private async prepare(input: any) {
+  private async prepare(input: any, ownerId?: string) {
     const replying = input.mode === 'reply';
     const sending = input.mode === 'send';
     assertServiceProvenance();
@@ -867,6 +887,8 @@ export class DiscordService {
               });
             }
           );
+          if (op.run_id && result?.runId !== undefined && op.run_id !== result.runId)
+            throw new DiscordError('SDK_RESULT_IDENTITY_MISMATCH', true);
           op.run_id = typeof result?.runId === 'string' ? result.runId : op.run_id;
           const delivery =
             result?.deliveryStatus ??
@@ -911,6 +933,8 @@ export class DiscordService {
               ? 'run_failed'
               : 'run_unknown';
           op.generation_status = op.status;
+          if (op.status === 'completed' && ownerId && op.run_id)
+            this.responses.capture(op.operation_id, op.run_id, ownerId, result);
           op.handoff = 'Continue on Discord: ' + op.discord_url;
           if (
             (op.delivery_status !== 'sent' && op.delivery_status !== 'delivered') ||

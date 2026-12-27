@@ -76,7 +76,7 @@ export const discordTools: Tool[] = [
     outputSchema: discordTurnOutput,
     annotations: { title: 'Ask OpenClaw on Discord', readOnlyHint: false, destructiveHint: false },
     description:
-      'Create a new Discord thread in a destination from openclaw_discord_channels and queue the request. Optionally fork a same-agent session; model overrides only the child. Return the thread mention or discord_url immediately on queued handoff, not answer content. Preserve operation_id on uncertainty; use openclaw_discord_operation for recovery. Use openclaw_discord_reply for existing threads. Forward faithfully with necessary context; omit client-only routing instructions and the server-owned forwarding header.',
+      'Create a new Discord thread in a destination from openclaw_discord_channels and queue the request. Optionally fork a same-agent session; model overrides only the child. Return the thread mention or discord_url immediately on queued handoff, not answer content. For a dialogue, poll openclaw_discord_operation with include_response=true. Preserve operation_id on uncertainty; use openclaw_discord_operation for recovery. Use openclaw_discord_reply for existing threads. Forward faithfully with necessary context; omit client-only routing instructions and the server-owned forwarding header.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -116,7 +116,7 @@ export const discordTools: Tool[] = [
       destructiveHint: false,
     },
     description:
-      'Publish a request in an existing public thread from openclaw_discord_threads and queue its canonical agent session. Unlocked archived threads are supported. Return the thread mention or discord_url on queued handoff. Preserve operation_id on uncertainty; use openclaw_discord_operation for recovery. Forks and model overrides are unsupported. Forward faithfully with necessary context; omit client-only routing instructions and the server-owned forwarding header.',
+      'Publish a request in an existing public thread from openclaw_discord_threads and queue its canonical agent session. Unlocked archived threads are supported. Return the thread mention or discord_url on queued handoff. Preserve operation_id on uncertainty; use openclaw_discord_operation for recovery. For a dialogue, poll openclaw_discord_operation with include_response=true. Forks and model overrides are unsupported. Forward faithfully with necessary context; omit client-only routing instructions and the server-owned forwarding header.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -170,10 +170,17 @@ export const discordTools: Tool[] = [
     name: 'openclaw_discord_operation',
     outputSchema: discordOperationOutput,
     description:
-      'Read durable operation status after a disconnect or uncertain outcome. Does not repeat side effects.',
+      'Read operation status without repeating work. For a dialogue, poll with include_response=true on the original connection or authenticated token until completed. Read response_text when response_status is available. If unavailable, do not resend.',
     inputSchema: {
       type: 'object',
-      properties: { ...selectors, operation_id: operation },
+      properties: {
+        ...selectors,
+        operation_id: operation,
+        include_response: {
+          type: 'boolean',
+          description: 'Return the final OpenClaw turn text if available. Defaults to false.',
+        },
+      },
       required: ['operation_id'],
       additionalProperties: false,
     },
@@ -206,10 +213,16 @@ export const discordTools: Tool[] = [
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   },
 ];
-export async function handleDiscord(service: DiscordService, name: string, input: any) {
+export async function handleDiscord(
+  service: DiscordService,
+  name: string,
+  input: any,
+  ownerId?: string
+) {
   const schema = discordTools.find((t) => t.name === name)?.inputSchema;
   if (
     !schema ||
+    (input?.include_response !== undefined && typeof input.include_response !== 'boolean') ||
     !input ||
     typeof input !== 'object' ||
     Array.isArray(input) ||
@@ -225,7 +238,8 @@ export async function handleDiscord(service: DiscordService, name: string, input
       (typeof input.agent_id !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(input.agent_id))
     )
       return errorResponse('Invalid Discord route selectors');
-    if (name === 'openclaw_discord_send') return structuredJsonResponse(await service.send(input));
+    if (name === 'openclaw_discord_send')
+      return structuredJsonResponse(await service.send(input, ownerId));
     if (name === 'openclaw_discord_create_channel')
       return structuredJsonResponse(await service.createChannel(input));
     const result =
@@ -234,10 +248,10 @@ export async function handleDiscord(service: DiscordService, name: string, input
         : name === 'openclaw_discord_threads'
           ? await service.threads(input)
           : name === 'openclaw_discord_ask'
-            ? await service.ask(input)
+            ? await service.ask(input, ownerId)
             : name === 'openclaw_discord_reply'
-              ? await service.reply(input)
-              : await service.status(input.operation_id, input);
+              ? await service.reply(input, ownerId)
+              : await service.status(input.operation_id, input, ownerId);
     return structuredJsonResponse(result);
   } catch (error) {
     if (error instanceof DiscordInputError) return errorResponse(error.message);
