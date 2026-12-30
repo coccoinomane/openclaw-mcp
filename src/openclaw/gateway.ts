@@ -14,7 +14,15 @@ export function validateAgentId(selector: unknown): asserts selector is string |
     );
 }
 
+function requireAppliedConfig(): boolean {
+  const flag = process.env.MCP_DISCORD_REQUIRE_APPLIED_CONFIG?.trim().toLowerCase();
+  if (flag === undefined || flag === 'false' || flag === '0') return false;
+  if (flag === 'true' || flag === '1') return true;
+  throw new Error('MCP_DISCORD_REQUIRE_APPLIED_CONFIG must be true, false, 1 or 0');
+}
+
 export class OpenClawGateway {
+  private readonly requireAppliedDiscordConfig = requireAppliedConfig();
   private readonly agentClients = new Map<string, OpenClawClient>();
   constructor(private readonly config: GatewayConfig) {
     let url: URL;
@@ -80,12 +88,13 @@ export class OpenClawGateway {
     const snapshot: any = await discoverGatewayConfig(this.config);
     if (
       snapshot?.valid !== true ||
-      typeof snapshot.configRevisionHash !== 'string' ||
-      !snapshot.configRevisionHash ||
-      snapshot.configRevisionHash === '__OPENCLAW_REDACTED__' ||
-      snapshot.configRevisionHash !== snapshot.appliedConfigHash
+      (this.requireAppliedDiscordConfig &&
+        (typeof snapshot.configRevisionHash !== 'string' ||
+          !snapshot.configRevisionHash ||
+          snapshot.configRevisionHash === '__OPENCLAW_REDACTED__' ||
+          snapshot.configRevisionHash !== snapshot.appliedConfigHash))
     )
-      throw new Error('Gateway configuration is not verified as applied');
+      throw new Error('Gateway configuration is invalid or not verified as applied');
     const config = snapshot.runtimeConfig ?? snapshot.config;
     if (
       !config ||
