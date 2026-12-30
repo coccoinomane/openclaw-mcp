@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { assertServiceProvenance } from './discord-channels.js';
 import { gatewayModelRequest } from './gateway-discovery.js';
 import { listModels, selectSessionModel } from './models.js';
@@ -15,6 +16,8 @@ export function validateAgentId(selector: unknown): asserts selector is string |
 }
 
 export class OpenClawGateway {
+  private verifiedDiscord?: { revision: string; digest: string };
+  private warnedRevision?: string;
   private readonly agentClients = new Map<string, OpenClawClient>();
   constructor(private readonly config: GatewayConfig) {
     let url: URL;
@@ -83,7 +86,11 @@ export class OpenClawGateway {
       typeof snapshot.configRevisionHash !== 'string' ||
       !snapshot.configRevisionHash ||
       snapshot.configRevisionHash === '__OPENCLAW_REDACTED__' ||
-      snapshot.configRevisionHash !== snapshot.appliedConfigHash
+      !snapshot.configRevisionHash.trim() ||
+      snapshot.applyFailed === true ||
+      typeof snapshot.appliedConfigHash !== 'string' ||
+      !snapshot.appliedConfigHash.trim() ||
+      snapshot.appliedConfigHash === '__OPENCLAW_REDACTED__'
     )
       throw new Error('Gateway configuration is not verified as applied');
     const config = snapshot.runtimeConfig ?? snapshot.config;
@@ -94,7 +101,44 @@ export class OpenClawGateway {
       (config.bindings !== undefined && !Array.isArray(config.bindings))
     )
       throw new Error('Gateway bindings are unavailable');
-    return { bindings: config.bindings ?? [], channels: { discord: config.channels?.discord } };
+    const access = {
+      bindings: config.bindings ?? [],
+      channels: { discord: config.channels?.discord },
+    };
+    const { configRevisionHash: saved, appliedConfigHash: active } = snapshot;
+    // runtimeConfig is derived from disk. Only a matching revision can seed this comparison.
+    const digest = createHash('sha256')
+      .update(
+        JSON.stringify({
+          bindings: access.bindings.filter((b: any) => b?.match?.channel === 'discord'),
+          discord: access.channels.discord,
+          defaults: config.channels?.defaults,
+          plugin: config.plugins?.entries?.discord,
+        })
+      )
+      .digest('hex');
+    if (saved === active) {
+      this.verifiedDiscord = { revision: active, digest };
+      this.warnedRevision = undefined;
+    } else {
+      if (
+        this.verifiedDiscord?.revision !== active ||
+        this.verifiedDiscord?.digest !== digest ||
+        !Array.isArray(config.bindings) ||
+        !access.channels.discord ||
+        typeof access.channels.discord !== 'object' ||
+        Array.isArray(access.channels.discord)
+      ) {
+        throw new Error('Gateway Discord configuration is not verified as applied');
+      }
+      if (this.warnedRevision !== saved) {
+        console.warn(
+          'Gateway configuration pending; Discord access matches the verified active revision.'
+        );
+        this.warnedRevision = saved;
+      }
+    }
+    return access;
   }
   async historyPage(params: import('./gateway-discovery.js').HistoryParams) {
     assertServiceProvenance();

@@ -29,7 +29,7 @@ Select agent_id, then the configured default. Missing both fails, without Gatewa
 
 The publisher uses the configured thread-member account for asks, replies and channel messages. Enable it for these operations. Discovery needs no direct bot credential; channel creation needs it to verify guild-level permissions.
 
-Discord bindings come from valid config.get snapshots with matching configRevisionHash/appliedConfigHash. By default, the MCP requests `operator.admin` only for this lookup. Set `MCP_DISCORD_BINDINGS_ADMIN=0` to request `operator.read` instead. On Gateways that hide bindings from read-only clients, the MCP then cannot tell where it may write on Discord. See [access rules](discord-skills.md).
+When configRevisionHash matches appliedConfigHash, the bridge records the applied revision and a digest of Discord access settings in memory. During a pending reload it accepts only a valid snapshot with the same applied revision and unchanged Discord settings. After a bridge restart the first lookup requires matching revisions. By default, the MCP requests `operator.admin` only for this lookup. Set `MCP_DISCORD_BINDINGS_ADMIN=0` to request `operator.read` instead. On Gateways that hide bindings from read-only clients, the MCP then cannot tell where it may write on Discord. See [access rules](discord-skills.md).
 
 ### Breaking upgrade
 

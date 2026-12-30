@@ -138,6 +138,72 @@ describe('live agent selection', () => {
     await expect(gateway().bindingsConfig()).rejects.toThrow('applied');
   });
 });
+describe('pending Gateway revisions', () => {
+  function pending(extra: Record<string, unknown> = {}) {
+    vi.mocked(discoverGatewayConfig).mockResolvedValue({
+      valid: true,
+      configRevisionHash: 'new',
+      appliedConfigHash: 'r',
+      runtimeConfig: config,
+      ...extra,
+    });
+  }
+  it('continues channel discovery for an unrelated plugin change and warns once', async () => {
+    const { access: a } = access();
+    const before = await a.channels('a');
+    expect(before.channels.length).toBeGreaterThan(0);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      config.plugins = { entries: { calendar: { enabled: true } } };
+      pending();
+      expect(await a.channels('a')).toEqual(before);
+      await a.assert(target());
+      expect(warn).toHaveBeenCalledTimes(1);
+      pending({ configRevisionHash: 'next', appliedConfigHash: 'new' });
+      await expect(a.assert(target())).rejects.toThrow('applied');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+  it.each(['revoke', 'grant', 'disable', 'policy', 'plugin', 'missing'])(
+    'blocks pending Discord change: %s',
+    async (kind) => {
+      const { access: a } = access();
+      await a.assert(target());
+      pending();
+      if (kind === 'revoke') config.bindings.shift();
+      if (kind === 'grant') config.bindings.push({ ...config.bindings[1], agentId: 'a' });
+      if (kind === 'disable') config.channels.discord.accounts.bot.enabled = false;
+      if (kind === 'policy') config.channels.discord.groupPolicy = 'disabled';
+      if (kind === 'plugin') config.plugins = { entries: { discord: { enabled: false } } };
+      if (kind === 'missing') delete config.channels.discord;
+      await expect(a.assert(target())).rejects.toThrow('applied');
+    }
+  );
+  it.each([
+    { applyFailed: true },
+    { valid: false },
+    { appliedConfigHash: null },
+    { appliedConfigHash: 'unknown' },
+    { configRevisionHash: '__OPENCLAW_REDACTED__' },
+  ])('never trusts invalid revision %j', async (override) => {
+    const g = gateway();
+    await g.bindingsConfig();
+    pending(override);
+    await expect(g.bindingsConfig()).rejects.toThrow('applied');
+  });
+  it('does not share state across gateways and refreshes only on a confirmed revision', async () => {
+    const g = gateway();
+    await g.bindingsConfig();
+    pending();
+    await expect(gateway().bindingsConfig()).rejects.toThrow('applied');
+    config.bindings.shift();
+    pending({ appliedConfigHash: 'new' });
+    expect((await g.bindingsConfig()).bindings).toHaveLength(1);
+    pending();
+    await expect(g.bindingsConfig()).rejects.toThrow('applied');
+  });
+});
 describe('selected agent Discord union', () => {
   it.each([undefined, '', ' ', '\t\n', 'default', ' default '])(
     'normalizes default binding account %j for discovery and access',
