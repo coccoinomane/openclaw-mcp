@@ -19,7 +19,7 @@ Discord is **off by default**. Enable MCP_DISCORD_ENABLED and provision the [SDK
 
 Seven Discord tools cover discovery, threads, asks, replies, channel messages, channel creation and operation status (15 tools with Discord enabled, 8 without). All advertise output schemas and validate structured results. The [coordinator skill](skills/openclaw-coordinator/SKILL.md) is available through MCP Skills and legacy resources. The separate [companion plugin](https://github.com/coccoinomane/openclaw-discord-coordination) provides local workflow guidance.
 
-When starting a conversation with `openclaw_chat` or `openclaw_chat_async`, pass a short `title` such as `Check calendar sync`. The bridge adds the prefix `MCP sessione (<client name>) - ` and uses the first ten words of the message if you omit the title. For sensitive requests, supply a neutral title to keep private details out of the sidebar. Omit `title` when reusing `session_key`. A failed label update does not cancel the chat.
+When starting a conversation with `openclaw_chat` or `openclaw_chat_async`, pass a short `title` such as `Check calendar sync`. The bridge adds the prefix `MCP session (<client name>) - ` and uses the first ten words of the message if you omit the title. For sensitive requests, supply a neutral title to keep private details out of the sidebar. Omit `title` when reusing `session_key`. A failed label update does not cancel the chat.
 
 Call `openclaw_models` for the target agent before choosing a model. `openclaw_chat` (new sessions only) and `openclaw_discord_ask` accept an optional `model` that stays with the new session. Omission keeps the current defaults; Discord replies and async chat cannot change the model. OpenClaw validates the selection, without an extra inference probe.
 
@@ -31,7 +31,7 @@ Use the archive from [GitHub Releases](https://github.com/coccoinomane/openclaw-
 
 ```sh
 mkdir openclaw-mcp && cd openclaw-mcp
-tar -xzf /path/to/openclaw-mcp-4.4.1.tar.gz
+tar -xzf /path/to/openclaw-mcp-4.5.0.tar.gz
 npm ci --omit=dev --ignore-scripts
 # Set Gateway credentials and HTTP authentication environment variables first.
 node dist/index.js --transport http

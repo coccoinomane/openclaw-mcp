@@ -17,7 +17,7 @@ it('names a new chat, never a follow-up', async () => {
   const input = { message: 'Hello' };
   await handleOpenclawChat(gateway, { ...input, title: 'Test di prova' }, ctx);
   const key = chat.mock.calls[0][1];
-  expect(setSessionTitle).toHaveBeenCalledWith(key, 'MCP sessione (Claude Code) - Test di prova');
+  expect(setSessionTitle).toHaveBeenCalledWith(key, 'MCP session (Claude Code) - Test di prova');
   await handleOpenclawChat(gateway, { ...input, session_key: key }, ctx);
   expect(setSessionTitle).toHaveBeenCalledTimes(1);
   expect(chat).toHaveBeenCalledTimes(2);
@@ -31,7 +31,7 @@ it('uses the first words and survives a rejected patch', async () => {
     ctx
   );
   expect(setSessionTitle.mock.calls[0][1]).toBe(
-    'MCP sessione (Claude Code) - Uno due tre quattro cinque sei sette otto nove dieci'
+    'MCP session (Claude Code) - Uno due tre quattro cinque sei sette otto nove dieci'
   );
   expect(chat).toHaveBeenCalledOnce();
 });
@@ -42,13 +42,13 @@ it('disambiguates duplicate labels without repeating chat', async () => {
   const key = chat.mock.calls[0][1];
   expect(setSessionTitle).toHaveBeenLastCalledWith(
     key,
-    'MCP sessione (Claude Code) - hello (' + key.slice(-8) + ')'
+    'MCP session (Claude Code) - hello (' + key.slice(-8) + ')'
   );
   expect(chat).toHaveBeenCalledOnce();
 });
 it('avoids sensitive previews', () => {
   expect(sessionTitle({}, undefined, 'password=example')).toBe(
-    'MCP sessione (unknown) - Richiesta riservata'
+    'MCP session (unknown) - Richiesta riservata'
   );
 });
 it('rejects explicit titles on resumed sessions', async () => {

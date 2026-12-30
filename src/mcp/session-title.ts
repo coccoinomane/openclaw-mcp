@@ -19,7 +19,7 @@ export function sessionTitle(
   const client = Array.from(clean(context.clientName ?? '').replace(/[()]/g, '') || 'unknown')
     .slice(0, 32)
     .join('');
-  const prefix = 'MCP sessione (' + client + ') - ';
+  const prefix = 'MCP session (' + client + ') - ';
   const source = clean(title ?? '') || clean(message).split(' ', 10).join(' ');
   const summary =
     /(?:password|secret|token|api[_ -]?key|bearer|private key|https?:\/\/|[\w-]{25,}|\S+@\S+|\S+=\S+)/i.test(
