@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../../openclaw/gateway-discovery.js', () => ({
   discoverGatewayAgents: vi.fn(),
   discoverGatewayConfig: vi.fn(),
@@ -126,16 +126,53 @@ describe('live agent selection', () => {
     await expect(g.resolve('b')).rejects.toThrow('Unknown');
     expect((await g.resolve('new')).agentId).toBe('new');
   });
-  it('fails closed on unreachable roster or unapplied config', async () => {
+  it('fails closed on unreachable roster', async () => {
     vi.mocked(discoverGatewayAgents).mockRejectedValueOnce(new Error('offline'));
     await expect(gateway().resolve('a')).rejects.toThrow('offline');
+  });
+});
+describe('Discord revision policy', () => {
+  afterEach(() => vi.unstubAllEnvs());
+  it.each([undefined, 'false', '0', 'true', '1'])(
+    'checks saved bindings with flag %s',
+    async (flag) => {
+      vi.stubEnv('MCP_DISCORD_REQUIRE_APPLIED_CONFIG', flag);
+      const g = gateway();
+      const strict = flag === 'true' || flag === '1';
+      await expect(g.bindingsConfig()).resolves.toEqual(config);
+      for (const revision of [
+        { configRevisionHash: 'new', appliedConfigHash: 'old' },
+        {},
+        { configRevisionHash: '__OPENCLAW_REDACTED__', appliedConfigHash: '__OPENCLAW_REDACTED__' },
+      ]) {
+        vi.mocked(discoverGatewayConfig).mockResolvedValueOnce({
+          valid: true,
+          ...revision,
+          runtimeConfig: config,
+        });
+        if (strict) await expect(g.bindingsConfig()).rejects.toThrow('applied');
+        else await expect(g.bindingsConfig()).resolves.toEqual(config);
+      }
+      vi.mocked(discoverGatewayConfig).mockResolvedValueOnce({ valid: false, config });
+      await expect(g.bindingsConfig()).rejects.toThrow('invalid');
+    }
+  );
+  it('honors a saved revocation immediately by default', async () => {
+    vi.stubEnv('MCP_DISCORD_REQUIRE_APPLIED_CONFIG', undefined);
+    const { access: a } = access();
+    await a.assert(target());
+    config.bindings.shift();
     vi.mocked(discoverGatewayConfig).mockResolvedValue({
       valid: true,
       configRevisionHash: 'new',
       appliedConfigHash: 'old',
       config,
     });
-    await expect(gateway().bindingsConfig()).rejects.toThrow('applied');
+    await expect(a.assert(target())).rejects.toThrow();
+  });
+  it('rejects unknown flag values', () => {
+    vi.stubEnv('MCP_DISCORD_REQUIRE_APPLIED_CONFIG', 'tru');
+    expect(gateway).toThrow('MCP_DISCORD_REQUIRE_APPLIED_CONFIG');
   });
 });
 describe('selected agent Discord union', () => {

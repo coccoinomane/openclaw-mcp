@@ -190,7 +190,7 @@ Remote SDK and Discord Gateway HTTP endpoints require HTTPS and WebSocket upgrad
 
 ## Gateway compatibility
 
-This build uses protocol v4 and the official 2026.10.9 SDK. Agent validation requires agents.list. Discord access also requires config.get with valid configuration and matching applied/revision hashes. Check the deployed Gateway and existing device grant before enabling writes. HTTP chat uses an internally generated openclaw:<agent> model field.
+This build uses protocol v4 and the official 2026.10.9 SDK. Agent validation requires agents.list. Discord access requires a valid config.get snapshot. To preserve the pre-upgrade revision check, set `MCP_DISCORD_REQUIRE_APPLIED_CONFIG=true` before restarting the bridge. Check the deployed Gateway and existing device grant before enabling writes. HTTP chat uses an internally generated openclaw:<agent> model field.
 
 ## Troubleshooting
 
